@@ -125,7 +125,7 @@ export async function routeBoardRequest(
 
   // POST /api/boards/:id/tasks - Create task
   if (subPath === '/tasks' && method === 'POST') {
-    const data = await request.json() as { columnId: string; title: string; description?: string; priority?: string; context?: object };
+    const data = await request.json() as { columnId: string; title: string; description?: string; priority?: string; context?: object; autoStart?: boolean };
     try {
       const task = await boardStub.createTask({ ...data, boardId });
       return jsonResponse({ success: true, data: task });
@@ -155,7 +155,7 @@ export async function routeBoardRequest(
   // PUT /api/boards/:id/tasks/:taskId - Update task
   if (taskMatch && method === 'PUT') {
     const taskId = taskMatch[1];
-    const data = await request.json() as { title?: string; description?: string; priority?: string; context?: object; scheduleConfig?: object | null };
+    const data = await request.json() as { title?: string; description?: string; priority?: string; context?: object; scheduleConfig?: object | null; autoStart?: boolean };
     try {
       const task = await boardStub.updateTask(taskId, data);
       return jsonResponse({ success: true, data: task });

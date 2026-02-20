@@ -222,4 +222,18 @@ function runMigrations(sql: SqlStorage): void {
   } catch {
     // Column already exists
   }
+
+  // Add auto_start column to tasks for automatic workflow triggering
+  try {
+    sql.exec('ALTER TABLE tasks ADD COLUMN auto_start INTEGER DEFAULT 0');
+  } catch {
+    // Column already exists
+  }
+
+  // Add column_type to columns for workflow automation
+  try {
+    sql.exec("ALTER TABLE columns ADD COLUMN column_type TEXT DEFAULT 'custom'");
+  } catch {
+    // Column already exists
+  }
 }

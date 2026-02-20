@@ -18,6 +18,7 @@ export function Column({ column, onStartEdit, onColumnDragStart, onColumnDragEnd
   const { getTasksByColumn, createTask, moveTask, setDragState, dragState, addingToColumn, setAddingToColumn, updateColumn, deleteColumn } = useBoard();
   const isMobile = useIsMobile();
   const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [autoStart, setAutoStart] = useState(true);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(column.name);
@@ -94,8 +95,9 @@ export function Column({ column, onStartEdit, onColumnDragStart, onColumnDragEnd
 
   const handleAddTask = async () => {
     if (newTaskTitle.trim()) {
-      await createTask(column.id, newTaskTitle.trim());
+      await createTask(column.id, newTaskTitle.trim(), undefined, undefined, autoStart);
       setNewTaskTitle('');
+      setAutoStart(true); // Reset to default for next task
       setIsAdding(false);
     }
   };
@@ -144,6 +146,7 @@ export function Column({ column, onStartEdit, onColumnDragStart, onColumnDragEnd
   return (
     <div
       className={`column ${isDragOver ? 'column-drag-over' : ''} ${isColumnDragTarget ? 'column-drop-target' : ''}`}
+      data-type={column.type}
       draggable={!isEditingName && !isMobile}
       onDragStart={(e) => {
         // Prevent column drag if editing name
@@ -251,42 +254,58 @@ export function Column({ column, onStartEdit, onColumnDragStart, onColumnDragEnd
           <TaskCard key={task.id} task={task} index={index} />
         ))}
 
-        {isAdding ? (
-          <div className="column-add-form">
-            <Input
-              ref={inputRef}
-              placeholder="Task title..."
-              value={newTaskTitle}
-              onChange={(e) => setNewTaskTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleAddTask();
-                if (e.key === 'Escape') {
-                  setIsAdding(false);
-                  setNewTaskTitle('');
-                }
-              }}
-              autoFocus
-            />
-            <div className="column-add-actions">
-              <Button size="sm" variant="primary" onClick={handleAddTask}>
-                Add
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setIsAdding(false);
-                  setNewTaskTitle('');
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <button className="column-add-btn" onClick={() => setIsAdding(true)}>
-            + Add task
-          </button>
+        {/* Don't allow adding tasks to Review or Done columns */}
+        {column.type !== 'review' && column.type !== 'done' && (
+          <>
+            {isAdding ? (
+              <div className="column-add-form">
+                <Input
+                  ref={inputRef}
+                  placeholder="Task title..."
+                  value={newTaskTitle}
+                  onChange={(e) => setNewTaskTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddTask();
+                    if (e.key === 'Escape') {
+                      setIsAdding(false);
+                      setNewTaskTitle('');
+                    }
+                  }}
+                  autoFocus
+                />
+                {/* Hide auto-start checkbox for Doing column */}
+                {column.type !== 'doing' && (
+                  <label className="column-add-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={!autoStart}
+                      onChange={(e) => setAutoStart(!e.target.checked)}
+                    />
+                    <span>Don't start agent automatically</span>
+                  </label>
+                )}
+                <div className="column-add-actions">
+                  <Button size="sm" variant="primary" onClick={handleAddTask}>
+                    Add
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setIsAdding(false);
+                      setNewTaskTitle('');
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button className="column-add-btn" onClick={() => setIsAdding(true)}>
+                + Add task
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>

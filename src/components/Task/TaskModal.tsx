@@ -36,6 +36,7 @@ export function TaskModal({ task, isOpen, onClose }: TaskModalProps) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description || '');
   const [scheduleConfig, setScheduleConfig] = useState<ScheduleConfigType | undefined>(task.scheduleConfig);
+  const [autoStart, setAutoStart] = useState(task.autoStart);
   const [isSaving, setIsSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [showUnsavedWarning, setShowUnsavedWarning] = useState(false);
@@ -66,6 +67,7 @@ export function TaskModal({ task, isOpen, onClose }: TaskModalProps) {
       setTitle(task.title);
       setDescription(task.description || '');
       setScheduleConfig(task.scheduleConfig);
+      setAutoStart(task.autoStart);
       setConfirmingDelete(false);
       setShowUnsavedWarning(false);
       setWorkflowError(null);
@@ -144,6 +146,7 @@ export function TaskModal({ task, isOpen, onClose }: TaskModalProps) {
       title,
       description,
       scheduleConfig: scheduleConfig || null,
+      autoStart,
     });
     setIsSaving(false);
     onClose();
@@ -427,6 +430,18 @@ export function TaskModal({ task, isOpen, onClose }: TaskModalProps) {
             onAcceptPill={handleConvertToPill}
             onDismissPill={handleDismissPillPrompt}
           />
+
+          {/* Show auto-start checkbox if task has autoStart enabled and no original description */}
+          {task.autoStart && !task.description && (
+            <label className="task-modal-autostart-checkbox">
+              <input
+                type="checkbox"
+                checked={!autoStart}
+                onChange={(e) => setAutoStart(!e.target.checked)}
+              />
+              <span>Don't start the agent automatically</span>
+            </label>
+          )}
         </div>
 
         {/* Agent Section - always visible */}

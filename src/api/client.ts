@@ -136,6 +136,7 @@ export async function createTask(
     title: string;
     description?: string;
     priority?: TaskPriority;
+    autoStart?: boolean;
   }
 ): Promise<ApiResponse<Task>> {
   return request<Task>(`/boards/${boardId}/tasks`, {
@@ -156,6 +157,7 @@ export async function updateTask(
     description?: string;
     priority?: TaskPriority;
     scheduleConfig?: ScheduleConfig | null;
+    autoStart?: boolean;
   }
 ): Promise<ApiResponse<Task>> {
   return request<Task>(`/boards/${boardId}/tasks/${id}`, {

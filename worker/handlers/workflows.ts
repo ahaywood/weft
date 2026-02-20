@@ -11,6 +11,82 @@ import type { BoardDO } from '../BoardDO';
 type BoardDOStub = DurableObjectStub<BoardDO>;
 
 /**
+ * Core workflow generation logic - creates plan and starts agent workflow
+ * Reusable for both manual "Run Now" and auto-start scenarios
+ */
+export async function createAndStartWorkflow(
+  env: Env,
+  boardStub: BoardDOStub,
+  boardId: string,
+  taskId: string,
+  taskTitle: string,
+  taskDescription?: string | null,
+  scheduledRunParams?: {
+    isScheduledRun: boolean;
+    runId: string;
+    targetColumnId: string;
+    parentTaskId?: string;
+    currentTime?: string;
+    lastRunAt?: string;
+    scheduleTimezone?: string;
+  }
+): Promise<{ planId: string; plan: any } | { error: string; code: string }> {
+  if (!env.AGENT_WORKFLOW) {
+    return { error: 'Agent workflow not configured', code: 'NOT_CONFIGURED' };
+  }
+
+  // Create a plan record with status 'executing'
+  const planId = crypto.randomUUID();
+
+  try {
+    await boardStub.createWorkflowPlan(taskId, {
+      id: planId,
+      boardId,
+    });
+  } catch {
+    return { error: 'Failed to create plan record', code: 'CREATE_FAILED' };
+  }
+
+  // Fetch Anthropic API key
+  const anthropicApiKey = await boardStub.getCredentialValue(boardId, CREDENTIAL_TYPES.ANTHROPIC_API_KEY);
+
+  if (!anthropicApiKey) {
+    await boardStub.updateWorkflowPlan(planId, { status: 'failed', result: { error: 'Anthropic API key not configured' } });
+    return { error: 'Anthropic API key not configured', code: 'NO_ANTHROPIC' };
+  }
+
+  // Combine task title and description for agent
+  const fullTaskDescription = [taskTitle, taskDescription].filter(Boolean).join('\n\n') || 'No task description provided';
+
+  // Start the agent workflow
+  try {
+    const workflowParams: AgentWorkflowParams = {
+      planId,
+      taskId,
+      boardId,
+      taskDescription: fullTaskDescription,
+      anthropicApiKey,
+      ...scheduledRunParams,
+    };
+
+    await env.AGENT_WORKFLOW.create({
+      id: planId,
+      params: workflowParams,
+    });
+
+    // Fetch and return the full plan
+    const plan = await boardStub.getWorkflowPlan(planId);
+    return { planId, plan };
+  } catch (error) {
+    await boardStub.updateWorkflowPlan(planId, {
+      status: 'failed',
+      result: { error: error instanceof Error ? error.message : 'Failed to start agent' },
+    });
+    return { error: 'Failed to start agent workflow', code: 'WORKFLOW_FAILED' };
+  }
+}
+
+/**
  * Handle generate-plan request - starts agent workflow for a task
  */
 export async function handleGeneratePlan(
@@ -19,13 +95,6 @@ export async function handleGeneratePlan(
   boardId: string,
   taskId: string
 ): Promise<Response> {
-  if (!env.AGENT_WORKFLOW) {
-    return jsonResponse({
-      success: false,
-      error: { code: 'NOT_CONFIGURED', message: 'Agent workflow not configured' },
-    }, 500);
-  }
-
   // Get the task details
   let task: { id: string; boardId: string; title: string; description?: string | null };
   try {
@@ -37,64 +106,25 @@ export async function handleGeneratePlan(
     }, 404);
   }
 
-  // Create a plan record with status 'executing' (skip planning/draft)
-  const planId = crypto.randomUUID();
+  // Use the reusable workflow generation function
+  const result = await createAndStartWorkflow(
+    env,
+    boardStub,
+    boardId,
+    taskId,
+    task.title,
+    task.description
+  );
 
-  try {
-    await boardStub.createWorkflowPlan(taskId, {
-      id: planId,
-      boardId,
-      // status is set to 'executing' by default
-    });
-  } catch {
+  if ('error' in result) {
+    const statusCode = result.code === 'NO_ANTHROPIC' ? 400 : 500;
     return jsonResponse({
       success: false,
-      error: { code: 'CREATE_FAILED', message: 'Failed to create plan record' },
-    }, 500);
+      error: { code: result.code, message: result.error },
+    }, statusCode);
   }
 
-  // Fetch Anthropic API key
-  const anthropicApiKey = await boardStub.getCredentialValue(boardId, CREDENTIAL_TYPES.ANTHROPIC_API_KEY);
-
-  if (!anthropicApiKey) {
-    await boardStub.updateWorkflowPlan(planId, { status: 'failed', result: { error: 'Anthropic API key not configured' } });
-    return jsonResponse({
-      success: false,
-      error: { code: 'NO_ANTHROPIC', message: 'Anthropic API key not configured' },
-    }, 400);
-  }
-
-  // Combine task title and description for agent
-  const taskDescription = [task.title, task.description].filter(Boolean).join('\n\n') || 'No task description provided';
-
-  // Start the agent workflow directly
-  try {
-    const workflowParams: AgentWorkflowParams = {
-      planId,
-      taskId,
-      boardId,
-      taskDescription,
-      anthropicApiKey,
-    };
-
-    await env.AGENT_WORKFLOW.create({
-      id: planId,
-      params: workflowParams,
-    });
-
-    // Fetch and return the full plan
-    const plan = await boardStub.getWorkflowPlan(planId);
-    return jsonResponse({ success: true, data: plan });
-  } catch (error) {
-    await boardStub.updateWorkflowPlan(planId, {
-      status: 'failed',
-      result: { error: error instanceof Error ? error.message : 'Failed to start agent' },
-    });
-    return jsonResponse({
-      success: false,
-      error: { code: 'WORKFLOW_FAILED', message: 'Failed to start agent workflow' },
-    }, 500);
-  }
+  return jsonResponse({ success: true, data: result.plan });
 }
 
 /**

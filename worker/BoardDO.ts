@@ -25,11 +25,14 @@ export interface Board {
   tasks: Task[];
 }
 
+export type ColumnType = 'backlog' | 'doing' | 'review' | 'done' | 'custom';
+
 export interface Column {
   id: string;
   boardId: string;
   name: string;
   position: number;
+  type: ColumnType;
 }
 
 export interface Task {
@@ -44,6 +47,7 @@ export interface Task {
   scheduleConfig: ScheduleConfig | null;
   parentTaskId: string | null;
   runId: string | null;
+  autoStart: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -393,8 +397,18 @@ export class BoardDO extends DurableObject<Env> {
     scheduleConfig?: object;
     parentTaskId?: string;
     runId?: string;
+    autoStart?: boolean;
   }): Promise<Task> {
-    const response = this.boardService.createTask(data);
+    // Auto-assign to Backlog for user-created tasks (unless it's a child task or scheduled task)
+    let targetColumnId = data.columnId;
+    if (!data.parentTaskId && !data.runId) {
+      const backlogColumn = await this.getColumnByType(data.boardId, 'backlog');
+      if (backlogColumn) {
+        targetColumnId = backlogColumn.id;
+      }
+    }
+
+    const response = this.boardService.createTask({ ...data, columnId: targetColumnId });
     const task = await this.extractData<Task>(response);
 
     if (data.scheduleConfig) {
@@ -402,6 +416,11 @@ export class BoardDO extends DurableObject<Env> {
     }
 
     this.broadcast(data.boardId, 'task_created', { task });
+
+    // Auto-start workflow if enabled AND description exists
+    if (task.autoStart && task.description?.trim()) {
+      await this.maybeStartWorkflow(task);
+    }
 
     return task;
   }
@@ -417,12 +436,24 @@ export class BoardDO extends DurableObject<Env> {
     priority?: string;
     context?: object;
     scheduleConfig?: object | null;
+    autoStart?: boolean;
   }): Promise<Task> {
+    // Get current task state before update
+    const currentTask = await this.getTask(taskId);
+    
     const response = this.boardService.updateTask(taskId, data);
     const task = await this.extractData<Task>(response);
 
     if (data.scheduleConfig !== undefined) {
       await this.scheduleNextAlarm(task.boardId);
+    }
+
+    // Check if this is the first time description is being added and auto_start is enabled
+    // If data.autoStart is explicitly set to false, don't auto-start even if it was true before
+    const isAddingDescription = !currentTask.description?.trim() && data.description?.trim();
+    const shouldAutoStart = data.autoStart !== false && currentTask.autoStart;
+    if (shouldAutoStart && isAddingDescription) {
+      await this.maybeStartWorkflow(task);
     }
 
     return task;
@@ -434,8 +465,24 @@ export class BoardDO extends DurableObject<Env> {
   }
 
   async moveTask(taskId: string, data: { columnId: string; position: number }): Promise<Task> {
+    // Get current task and target column info
+    const task = await this.getTask(taskId);
+    const board = await this.getBoard(task.boardId);
+    const targetColumn = board.columns.find(col => col.id === data.columnId);
+
+    // Move the task
     const response = this.boardService.moveTask(taskId, data);
-    return this.extractData(response);
+    const movedTask = await this.extractData<Task>(response);
+
+    // Auto-start workflow if moved to Doing column
+    if (targetColumn?.type === 'doing' && task.columnId !== data.columnId) {
+      // Only auto-start if task has a description
+      if (movedTask.description?.trim()) {
+        await this.maybeStartWorkflow(movedTask);
+      }
+    }
+
+    return movedTask;
   }
 
   // ============================================
@@ -824,6 +871,69 @@ export class BoardDO extends DurableObject<Env> {
   // ============================================
   // HELPER METHODS
   // ============================================
+
+  /**
+   * Get column by type (backlog, doing, review, done)
+   */
+  private async getColumnByType(boardId: string, type: ColumnType): Promise<Column | null> {
+    const board = await this.getBoard(boardId);
+    return board.columns.find(col => col.type === type) || null;
+  }
+
+  /**
+   * Helper method to start workflow for auto-start tasks
+   * Clears the auto_start flag after starting workflow
+   */
+  private async maybeStartWorkflow(task: Task): Promise<void> {
+    try {
+      // Import the createAndStartWorkflow function
+      const { createAndStartWorkflow } = await import('./handlers/workflows');
+      
+      // Get a stub to this DO for the workflow handler
+      const doId = this.env.BOARD_DO.idFromName(task.boardId);
+      const boardStub = this.env.BOARD_DO.get(doId) as DurableObjectStub<BoardDO>;
+      
+      const result = await createAndStartWorkflow(
+        this.env,
+        boardStub,
+        task.boardId,
+        task.id,
+        task.title,
+        task.description
+      );
+
+      // Clear the auto_start flag after attempting to start workflow
+      await this.boardService.updateTask(task.id, { autoStart: false });
+
+      if ('error' in result) {
+        logger.workflow.error('Auto-start workflow failed', {
+          taskId: task.id,
+          error: result.error,
+          code: result.code,
+        });
+      } else {
+        logger.workflow.info('Auto-started workflow', {
+          taskId: task.id,
+          planId: result.planId,
+        });
+
+        // Move task to Doing column when workflow starts
+        const doingColumn = await this.getColumnByType(task.boardId, 'doing');
+        if (doingColumn && task.columnId !== doingColumn.id) {
+          const response = this.boardService.moveTask(task.id, { columnId: doingColumn.id, position: 0 });
+          const movedTask = await this.extractData<Task>(response);
+          this.broadcast(task.boardId, 'task_updated', { task: movedTask });
+        }
+      }
+    } catch (error) {
+      logger.workflow.error('Failed to auto-start workflow', {
+        taskId: task.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      // Don't clear the flag if there was an unexpected error
+      // This allows for potential retry
+    }
+  }
 
   private async extractData<T>(response: Response): Promise<T> {
     const result = await response.json() as { success?: boolean; data?: T; error?: string };

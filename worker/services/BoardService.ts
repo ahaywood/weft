@@ -17,6 +17,7 @@ interface TaskRow {
   schedule_config: string | null;
   parent_task_id: string | null;
   run_id: string | null;
+  auto_start: number;
   created_at: string;
   updated_at: string;
 }
@@ -56,13 +57,18 @@ export class BoardService {
       data.id, data.name, data.ownerId, now, now
     );
 
-    // Create default columns
-    const defaultColumns = ['Backlog', 'Doing', 'Done'];
-    defaultColumns.forEach((name, position) => {
+    // Create default columns with types
+    const defaultColumns = [
+      { name: 'Backlog', type: 'backlog' },
+      { name: 'Doing', type: 'doing' },
+      { name: 'Review', type: 'review' },
+      { name: 'Done', type: 'done' },
+    ];
+    defaultColumns.forEach((column, position) => {
       const columnId = this.generateId();
       this.sql.exec(
-        'INSERT INTO columns (id, board_id, name, position) VALUES (?, ?, ?, ?)',
-        columnId, data.id, name, position
+        'INSERT INTO columns (id, board_id, name, position, column_type) VALUES (?, ?, ?, ?, ?)',
+        columnId, data.id, column.name, position, column.type
       );
     });
 
@@ -157,8 +163,8 @@ export class BoardService {
     const position = (result?.max_pos ?? -1) + 1;
 
     this.sql.exec(
-      'INSERT INTO columns (id, board_id, name, position) VALUES (?, ?, ?, ?)',
-      id, boardId, data.name, position
+      'INSERT INTO columns (id, board_id, name, position, column_type) VALUES (?, ?, ?, ?, ?)',
+      id, boardId, data.name, position, 'custom'
     );
 
     const column = this.sql.exec('SELECT * FROM columns WHERE id = ?', id).toArray()[0];
@@ -236,6 +242,7 @@ export class BoardService {
     scheduleConfig?: object;
     parentTaskId?: string;
     runId?: string;
+    autoStart?: boolean;
   }): Response {
     const id = this.generateId();
     const now = new Date().toISOString();
@@ -246,9 +253,12 @@ export class BoardService {
     ).toArray()[0] as { max_pos: number | null };
     const position = (result?.max_pos ?? -1) + 1;
 
+    // Convert autoStart to integer (default to 1/true if not explicitly set to false)
+    const autoStartValue = data.autoStart === false ? 0 : 1;
+
     this.sql.exec(
-      `INSERT INTO tasks (id, column_id, board_id, title, description, priority, position, context, schedule_config, parent_task_id, run_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (id, column_id, board_id, title, description, priority, position, context, schedule_config, parent_task_id, run_id, auto_start, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       data.columnId,
       data.boardId,
@@ -260,6 +270,7 @@ export class BoardService {
       data.scheduleConfig ? JSON.stringify(data.scheduleConfig) : null,
       data.parentTaskId ?? null,
       data.runId ?? null,
+      autoStartValue,
       now,
       now
     );
@@ -288,6 +299,7 @@ export class BoardService {
     priority?: string;
     context?: object;
     scheduleConfig?: object | null;
+    autoStart?: boolean;
   }): Response {
     const now = new Date().toISOString();
 
@@ -306,6 +318,9 @@ export class BoardService {
       scheduleConfigValue = task.schedule_config;
     }
 
+    // Handle autoStart - convert boolean to integer if provided
+    const autoStartValue = data.autoStart !== undefined ? (data.autoStart ? 1 : 0) : task.auto_start;
+
     this.sql.exec(
       `UPDATE tasks SET
         title = ?,
@@ -313,6 +328,7 @@ export class BoardService {
         priority = ?,
         context = ?,
         schedule_config = ?,
+        auto_start = ?,
         updated_at = ?
        WHERE id = ?`,
       data.title ?? task.title,
@@ -320,6 +336,7 @@ export class BoardService {
       data.priority ?? task.priority,
       data.context ? JSON.stringify(data.context) : task.context,
       scheduleConfigValue,
+      autoStartValue,
       now,
       id
     );

@@ -71,7 +71,7 @@ const githubProvider: OAuthProvider = {
       scope: tokenData.scope,
     },
   }),
-  callbackPath: '/github/callback',
+  callbackPath: '/api/github/oauth/callback',
 };
 
 const googleProvider: OAuthProvider = {
@@ -95,7 +95,7 @@ const googleProvider: OAuthProvider = {
       expires_at: new Date(Date.now() + (tokenData.expires_in || 3600) * 1000).toISOString(),
     },
   }),
-  callbackPath: '/google/callback',
+  callbackPath: '/api/google/oauth/callback',
 };
 
 // ============================================

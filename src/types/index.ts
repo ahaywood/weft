@@ -20,11 +20,14 @@ export interface Board {
   updatedAt: string;
 }
 
+export type ColumnType = 'backlog' | 'doing' | 'review' | 'done' | 'custom';
+
 export interface Column {
   id: string;
   boardId: string;
   name: string;
   position: number;
+  type: ColumnType;
 }
 
 export interface Task {
@@ -39,6 +42,7 @@ export interface Task {
   scheduleConfig?: ScheduleConfig;
   parentTaskId?: string;
   runId?: string;
+  autoStart: boolean;
   createdAt: string;
   updatedAt: string;
 }

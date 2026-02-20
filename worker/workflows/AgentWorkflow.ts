@@ -876,6 +876,22 @@ export class AgentWorkflow extends WorkflowEntrypoint<WorkflowEnv, AgentWorkflow
             },
           });
 
+          // Move task to Review column when workflow completes
+          if (!isScheduledRun && params.taskId) {
+            try {
+              const task = await stub.getTask(params.taskId);
+              const board = await stub.getBoard(boardId);
+              const reviewColumn = board.columns.find(col => col.type === 'review');
+              if (reviewColumn && task.columnId !== reviewColumn.id) {
+                const maxPos = board.tasks.filter(t => t.columnId === reviewColumn.id).length;
+                await stub.moveTask(params.taskId, { columnId: reviewColumn.id, position: maxPos });
+              }
+            } catch (error) {
+              // Log but don't fail the workflow if move fails
+              console.error('Failed to move task to Review:', error);
+            }
+          }
+
           // Update scheduled run record if this is a scheduled run
           if (isScheduledRun && runId) {
             // Include task titles in summary for historical record (even if tasks are deleted later)

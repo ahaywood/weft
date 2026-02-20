@@ -26,8 +26,8 @@ interface BoardContextValue extends Omit<BoardState, 'workflowLogs'> {
   createColumn: (name: string) => Promise<Column | null>;
   updateColumn: (id: string, data: { name?: string; position?: number }) => Promise<void>;
   deleteColumn: (id: string) => Promise<void>;
-  createTask: (columnId: string, title: string, description?: string, priority?: TaskPriority) => Promise<void>;
-  updateTask: (id: string, data: { title?: string; description?: string; priority?: TaskPriority; scheduleConfig?: ScheduleConfig | null }) => Promise<void>;
+  createTask: (columnId: string, title: string, description?: string, priority?: TaskPriority, autoStart?: boolean) => Promise<void>;
+  updateTask: (id: string, data: { title?: string; description?: string; priority?: TaskPriority; scheduleConfig?: ScheduleConfig | null; autoStart?: boolean }) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
   moveTask: (taskId: string, columnId: string, position: number) => Promise<void>;
   moveColumn: (columnId: string, newPosition: number) => Promise<void>;
@@ -308,7 +308,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     columnId: string,
     title: string,
     description?: string,
-    priority?: TaskPriority
+    priority?: TaskPriority,
+    autoStart?: boolean
   ) => {
     if (!state.activeBoard) return;
     const result = await api.createTask(state.activeBoard.id, {
@@ -316,6 +317,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       title,
       description,
       priority,
+      autoStart,
     });
     if (result.success && result.data) {
       dispatch({ type: 'ADD_TASK', payload: result.data });
@@ -326,7 +328,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
 
   const updateTaskAction = useCallback(async (
     id: string,
-    data: { title?: string; description?: string; priority?: TaskPriority; scheduleConfig?: ScheduleConfig | null }
+    data: { title?: string; description?: string; priority?: TaskPriority; scheduleConfig?: ScheduleConfig | null; autoStart?: boolean }
   ) => {
     if (!state.activeBoard) return;
     const result = await api.updateTask(state.activeBoard.id, id, data);

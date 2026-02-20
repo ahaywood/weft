@@ -10,6 +10,31 @@
   gap: var(--space-4);
 }
 
+.task-modal-autostart-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  user-select: none;
+  padding: var(--space-2);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
+  border-radius: var(--border-radius);
+  transition: background var(--transition-fast);
+}
+
+.task-modal-autostart-checkbox:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+}
+
+.task-modal-autostart-checkbox input[type="checkbox"] {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+}
+
 /* Footer */
 .task-modal-footer {
   display: flex;
