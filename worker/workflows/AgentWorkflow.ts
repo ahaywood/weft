@@ -27,6 +27,7 @@ import {
 } from '../mcp/AccountMCPRegistry';
 import { MCPClient, type MCPServerConfig } from '../mcp/MCPClient';
 import { logger } from '../utils/logger';
+import { CREDENTIAL_TYPES } from '../constants';
 import type { BoardDO } from '../BoardDO';
 
 // Constants
@@ -39,7 +40,6 @@ export interface AgentWorkflowParams {
   taskId: string;
   boardId: string;
   taskDescription: string;
-  anthropicApiKey: string;
   // Scheduled run parameters (optional)
   isScheduledRun?: boolean;
   runId?: string;
@@ -155,7 +155,7 @@ function formatToolName(toolName: string): string {
 export class AgentWorkflow extends WorkflowEntrypoint<WorkflowEnv, AgentWorkflowParams> {
   async run(event: WorkflowEvent<AgentWorkflowParams>, step: WorkflowStep) {
     const params = event.payload;
-    const { planId, boardId, taskDescription, anthropicApiKey } = params;
+    const { planId, boardId, taskDescription } = params;
     // Scheduled run parameters
     const isScheduledRun = params.isScheduledRun ?? false;
     const runId = params.runId;
@@ -243,6 +243,11 @@ export class AgentWorkflow extends WorkflowEntrypoint<WorkflowEnv, AgentWorkflow
           }
         }
 
+        const anthropicApiKey = await stub.getCredentialValue(boardId, CREDENTIAL_TYPES.ANTHROPIC_API_KEY);
+        if (!anthropicApiKey) {
+          throw new Error('Anthropic API key not configured');
+        }
+
         const credentials: Record<string, string | undefined> = {
           anthropicApiKey,
         };
@@ -327,6 +332,7 @@ export class AgentWorkflow extends WorkflowEntrypoint<WorkflowEnv, AgentWorkflow
       const childTaskTitles: string[] = []; // Track titles for summary
       const childTasksInfo: Array<{ id: string; title: string }> = [];
       const approvedTools = new Set<string>();
+      const toolResultsCache: Record<string, unknown> = {};
 
       while (!done && turnIndex < 50) {
         const currentTurnIndex = turnIndex;
@@ -476,6 +482,7 @@ export class AgentWorkflow extends WorkflowEntrypoint<WorkflowEnv, AgentWorkflow
                     tool: approvalArgs.tool,
                     action: approvalArgs.action,
                     data: approvalArgs.data,
+                    toolResults: toolResultsCache,
                   },
                 });
                 await addLog('info', `Requesting approval: ${approvalArgs.action}`, toolStepId);
@@ -645,7 +652,6 @@ export class AgentWorkflow extends WorkflowEntrypoint<WorkflowEnv, AgentWorkflow
                           taskId: childTaskId,
                           boardId,
                           taskDescription: fullTaskDescription,
-                          anthropicApiKey: mcpConfig.credentials.anthropicApiKey!,
                           // Child tasks can also create grandchildren if needed
                           isScheduledRun: false, // Child workflows are not scheduled runs
                           targetColumnId, // Pass through for potential grandchildren
@@ -811,9 +817,26 @@ export class AgentWorkflow extends WorkflowEntrypoint<WorkflowEnv, AgentWorkflow
               );
 
               if (toolResultData.success && toolResultData.result) {
+                const structured = (toolResultData.result as { structuredContent?: unknown })?.structuredContent;
+                if (structured) {
+                  toolResultsCache[toolUse.name] = structured;
+                }
+
                 const artifact = this.extractArtifact(toolUse.name, toolResultData.result);
                 if (artifact) {
-                  artifacts.push(artifact);
+                  // Dedupe overlapping URLs, keep the more specific one.
+                  if (artifact.url) {
+                    const existingIdx = artifacts.findIndex(
+                      (a) => a.url && a.type === artifact.type && (a.url.startsWith(artifact.url!) || artifact.url!.startsWith(a.url))
+                    );
+                    if (existingIdx !== -1) {
+                      artifacts[existingIdx] = artifact.url.length >= artifacts[existingIdx].url!.length ? artifact : artifacts[existingIdx];
+                    } else {
+                      artifacts.push(artifact);
+                    }
+                  } else {
+                    artifacts.push(artifact);
+                  }
                 }
               }
 
@@ -1196,7 +1219,8 @@ weft_create_task({
 
 **Rules:**
 - DO NOT execute actions directly (no PRs, emails, document edits)
-- Use \`weft_create_task\` for each piece of work - child tasks have full tool access and approval workflows
+- ALWAYS use \`weft_create_task\` for each piece of work found, even if there's only one item
+- Child tasks have their own agent with full tool access and approval workflows
 ${timeContextSection}
 ## Available Tools
 ${toolsList}

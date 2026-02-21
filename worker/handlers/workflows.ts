@@ -5,7 +5,6 @@
 import { type AgentWorkflowParams } from '../workflows/AgentWorkflow';
 import { jsonResponse } from '../utils/response';
 import { logger } from '../utils/logger';
-import { CREDENTIAL_TYPES } from '../constants';
 import type { BoardDO } from '../BoardDO';
 
 type BoardDOStub = DurableObjectStub<BoardDO>;
